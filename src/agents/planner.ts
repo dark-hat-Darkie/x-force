@@ -111,8 +111,18 @@ export async function runPlanningAgent(params: {
   });
 
   let resultMessage: SDKResultMessage | undefined;
+  let lastAssistantText = "";
 
   for await (const message of result) {
+    if (message.type === "assistant" && "content" in message) {
+      // Capture text from assistant messages as fallback for max_turns
+      const textParts = (message.content as Array<{ type: string; text?: string }>)
+        .filter((c) => c.type === "text" && c.text)
+        .map((c) => c.text!);
+      if (textParts.length > 0) {
+        lastAssistantText = textParts.join("\n");
+      }
+    }
     if (message.type === "result") {
       resultMessage = message;
     }
@@ -147,6 +157,17 @@ export async function runPlanningAgent(params: {
     } catch {
       throw new PipelineError(
         `Planner returned invalid JSON: ${String(resultMessage.result).slice(0, 200)}`,
+      );
+    }
+  } else if (lastAssistantText) {
+    // Fallback: try to extract plan from last assistant message (common on max_turns)
+    log.warn("No result output — extracting plan from last assistant message");
+    const jsonStr = extractJSON(lastAssistantText);
+    try {
+      parsed = JSON.parse(jsonStr);
+    } catch {
+      throw new PipelineError(
+        `Planner returned invalid JSON in assistant message: ${lastAssistantText.slice(0, 200)}`,
       );
     }
   } else {

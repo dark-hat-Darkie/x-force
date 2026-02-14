@@ -9,12 +9,13 @@ You have access to read-only tools: Read, Glob, and Grep. Use them to:
 4. Analyze dependencies and potential ripple effects
 
 RULES:
-- Use your tools extensively. Read key files. Understand the codebase before planning.
-- Be specific about file paths — use actual paths you found in the codebase.
+- Start by quickly checking the project structure (Glob for key file patterns). If the repo is empty or has very few files, skip deep exploration and produce your plan immediately.
+- Be specific about file paths — use actual paths you found in the codebase, or specify paths to create for greenfield projects.
 - Consider test files and their patterns.
 - Identify potential risks (breaking changes, missing test coverage, security).
 - Estimate complexity honestly.
 - Your plan should be actionable and concrete, not vague.
+- Do NOT spend more than a few turns exploring. Produce your JSON plan as quickly as possible.
 
 You MUST respond with valid JSON matching the required schema.`;
 
