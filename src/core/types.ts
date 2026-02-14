@@ -28,6 +28,7 @@ export interface RepoConfig {
   maxTestRetries?: number;
   budgetPerTaskUsd?: number;
   autoMerge: boolean;
+  autoMergeRules?: AutoMergeRules;
   allowedTools?: string[];
 }
 
@@ -43,6 +44,7 @@ export interface LabelsConfig {
 export interface DefaultsConfig {
   model: string;
   reviewerModel: string;
+  plannerModel: string;
   maxTurns: number;
   maxReviewCycles: number;
   maxTestRetries: number;
@@ -51,6 +53,8 @@ export interface DefaultsConfig {
   branchPrefix: string;
   labels: LabelsConfig;
   allowedTools: string[];
+  enablePlanning: boolean;
+  enableSecurityScan: boolean;
 }
 
 /** Slack notification config */
@@ -74,7 +78,7 @@ export interface NotificationsConfig {
   github?: GitHubNotifyConfig;
 }
 
-/** Top-level x-force configuration */
+/** Top-level xforce configuration */
 export interface XForceConfig {
   version: string;
   defaults: DefaultsConfig;
@@ -93,6 +97,7 @@ export interface ResolvedRepoConfig {
   claudeMdPath?: string;
   model: string;
   reviewerModel: string;
+  plannerModel: string;
   maxTurns: number;
   maxReviewCycles: number;
   maxTestRetries: number;
@@ -101,17 +106,30 @@ export interface ResolvedRepoConfig {
   branchPrefix: string;
   labels: LabelsConfig;
   autoMerge: boolean;
+  autoMergeRules: AutoMergeRules;
   allowedTools: string[];
+  enablePlanning: boolean;
+  enableSecurityScan: boolean;
+}
+
+/** Rules for auto-merging approved PRs */
+export interface AutoMergeRules {
+  types: Array<TaskSpec["type"]>;
+  maxSize: TaskSpec["size"];
+  mergeStrategy: "squash" | "merge" | "rebase";
+  requireCleanSecurityScan: boolean;
 }
 
 /** Pipeline execution state */
 export type PipelineStatus =
   | "parsing_issue"
   | "creating_branch"
+  | "planning"
   | "coding"
   | "running_tests"
   | "reviewing"
   | "addressing_review"
+  | "merging"
   | "awaiting_human"
   | "completed"
   | "failed";
@@ -139,6 +157,7 @@ export interface PipelineState {
   startedAt: Date;
   completedAt?: Date;
   error?: string;
+  plan?: ImplementationPlan;
 }
 
 /** Result from the coding agent */
@@ -176,4 +195,93 @@ export interface TestResult {
   passed: boolean;
   output: string;
   durationMs: number;
+}
+
+/** A single step in an implementation plan */
+export interface ImplementationStep {
+  order: number;
+  description: string;
+  files: string[];
+  rationale: string;
+}
+
+/** Structured plan produced by the planning agent */
+export interface ImplementationPlan {
+  approach: string;
+  filesToModify: string[];
+  filesToCreate: string[];
+  estimatedComplexity: "low" | "medium" | "high";
+  risks: string[];
+  implementationSteps: ImplementationStep[];
+  estimatedTurns: number;
+}
+
+/** Result from the planning agent */
+export interface PlanningResult {
+  plan: ImplementationPlan;
+  costUsd: number;
+  numTurns: number;
+}
+
+/** A single security finding from the scanner */
+export interface SecurityFinding {
+  severity: "critical" | "high" | "medium" | "low" | "info";
+  category: string;
+  file: string;
+  line?: number;
+  description: string;
+  recommendation: string;
+}
+
+/** Full security scan report */
+export interface SecurityReport {
+  riskLevel: "critical" | "high" | "medium" | "low" | "none";
+  findings: SecurityFinding[];
+  recommendations: string[];
+  summary: string;
+}
+
+/** Result from the security scanner agent */
+export interface SecurityScanResult {
+  report: SecurityReport;
+  costUsd: number;
+}
+
+/** Result from attempting to merge a PR */
+export interface MergeResult {
+  merged: boolean;
+  sha?: string;
+  error?: string;
+}
+
+/** A record of a completed pipeline run, persisted to disk */
+export interface PipelineRunRecord {
+  id: string;
+  repo: string;
+  issueNumber: number;
+  issueUrl: string;
+  prNumber?: number;
+  prUrl?: string;
+  status: "completed" | "failed";
+  totalCostUsd: number;
+  durationMs: number;
+  reviewCycles: number;
+  model: string;
+  startedAt: string;
+  completedAt: string;
+  taskTitle: string;
+  taskType: string;
+  taskSize: string;
+  error?: string;
+}
+
+/** Summary of cost tracking data for display */
+export interface CostSummary {
+  totalCostUsd: number;
+  totalRuns: number;
+  successfulRuns: number;
+  failedRuns: number;
+  avgCostPerRun: number;
+  avgDurationMs: number;
+  costByRepo: Record<string, number>;
 }

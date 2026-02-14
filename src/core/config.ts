@@ -13,6 +13,13 @@ const LabelsSchema = z.object({
   failed: z.string().default(DEFAULT_CONFIG.labels.failed),
 });
 
+const AutoMergeRulesSchema = z.object({
+  types: z.array(z.enum(["feature", "bugfix", "refactor", "test", "docs"])).default(["bugfix", "test", "docs"]),
+  maxSize: z.enum(["xs", "s", "m", "l", "xl"]).default("m"),
+  mergeStrategy: z.enum(["squash", "merge", "rebase"]).default("squash"),
+  requireCleanSecurityScan: z.boolean().default(true),
+});
+
 const RepoConfigSchema = z.object({
   owner: z.string().min(1),
   name: z.string().min(1),
@@ -26,12 +33,14 @@ const RepoConfigSchema = z.object({
   maxTestRetries: z.number().int().min(0).max(5).optional(),
   budgetPerTaskUsd: z.number().positive().optional(),
   autoMerge: z.boolean().default(false),
+  autoMergeRules: AutoMergeRulesSchema.optional(),
   allowedTools: z.array(z.string()).optional(),
 });
 
 const DefaultsSchema = z.object({
   model: z.string().default(DEFAULT_CONFIG.model),
   reviewerModel: z.string().default(DEFAULT_CONFIG.reviewerModel),
+  plannerModel: z.string().default(DEFAULT_CONFIG.plannerModel),
   maxTurns: z.number().int().positive().default(DEFAULT_CONFIG.maxTurns),
   maxReviewCycles: z.number().int().min(1).max(10).default(DEFAULT_CONFIG.maxReviewCycles),
   maxTestRetries: z.number().int().min(0).max(5).default(DEFAULT_CONFIG.maxTestRetries),
@@ -40,6 +49,8 @@ const DefaultsSchema = z.object({
   branchPrefix: z.string().default(DEFAULT_CONFIG.branchPrefix),
   labels: LabelsSchema.default({}),
   allowedTools: z.array(z.string()).default([...DEFAULT_CONFIG.allowedTools]),
+  enablePlanning: z.boolean().default(DEFAULT_CONFIG.enablePlanning),
+  enableSecurityScan: z.boolean().default(DEFAULT_CONFIG.enableSecurityScan),
 });
 
 const XForceConfigSchema = z.object({
@@ -156,6 +167,7 @@ export function resolveRepoConfig(config: XForceConfig, owner: string, name: str
     claudeMdPath: repo.claudeMdPath,
     model: config.defaults.model,
     reviewerModel: config.defaults.reviewerModel,
+    plannerModel: config.defaults.plannerModel,
     maxTurns: repo.maxTurns ?? config.defaults.maxTurns,
     maxReviewCycles: repo.maxReviewCycles ?? config.defaults.maxReviewCycles,
     maxTestRetries: repo.maxTestRetries ?? config.defaults.maxTestRetries,
@@ -164,6 +176,14 @@ export function resolveRepoConfig(config: XForceConfig, owner: string, name: str
     branchPrefix: config.defaults.branchPrefix,
     labels: config.defaults.labels,
     autoMerge: repo.autoMerge,
+    autoMergeRules: repo.autoMergeRules ?? {
+      types: ["bugfix", "test", "docs"],
+      maxSize: "m",
+      mergeStrategy: "squash",
+      requireCleanSecurityScan: true,
+    },
     allowedTools: repo.allowedTools ?? config.defaults.allowedTools,
+    enablePlanning: config.defaults.enablePlanning,
+    enableSecurityScan: config.defaults.enableSecurityScan,
   };
 }

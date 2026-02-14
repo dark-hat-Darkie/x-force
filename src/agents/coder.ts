@@ -7,7 +7,8 @@ import {
   buildReviewFeedbackSection,
   buildTestFailureFeedbackSection,
 } from "./prompts/coder-system.js";
-import type { TaskSpec, ReviewResult, CodingResult, ResolvedRepoConfig } from "../core/types.js";
+import { buildPlanSection } from "./prompts/planner-system.js";
+import type { TaskSpec, ReviewResult, CodingResult, ResolvedRepoConfig, ImplementationPlan } from "../core/types.js";
 
 const log = createChildLogger("coder");
 
@@ -18,10 +19,14 @@ export async function runCodingAgent(params: {
   previousReview?: ReviewResult;
   testFailures?: string;
   sessionId?: string;
+  plan?: ImplementationPlan;
 }): Promise<CodingResult> {
-  const { taskSpec, repoConfig, workingDir, previousReview, testFailures, sessionId } = params;
+  const { taskSpec, repoConfig, workingDir, previousReview, testFailures, sessionId, plan } = params;
 
   let prompt = buildCoderPrompt(taskSpec);
+  if (plan) {
+    prompt += "\n\n" + buildPlanSection(plan);
+  }
   if (previousReview) {
     prompt += "\n\n" + buildReviewFeedbackSection(previousReview);
   }

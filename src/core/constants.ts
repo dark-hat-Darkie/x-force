@@ -3,6 +3,7 @@ import type { DefaultsConfig } from "./types.js";
 export const DEFAULT_CONFIG: DefaultsConfig = {
   model: "claude-sonnet-4-5-20250929",
   reviewerModel: "claude-sonnet-4-5-20250929",
+  plannerModel: "claude-sonnet-4-5-20250929",
   maxTurns: 25,
   maxReviewCycles: 3,
   maxTestRetries: 2,
@@ -16,6 +17,8 @@ export const DEFAULT_CONFIG: DefaultsConfig = {
     failed: "xforce:failed",
   },
   allowedTools: ["Read", "Write", "Edit", "Bash", "Glob", "Grep"],
+  enablePlanning: true,
+  enableSecurityScan: true,
 };
 
 export const CONFIG_FILE_NAMES = [

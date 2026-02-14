@@ -2,16 +2,21 @@ import { nanoid } from "nanoid";
 import { rm } from "node:fs/promises";
 import { createChildLogger } from "../core/logger.js";
 import { resolveRepoConfig } from "../core/config.js";
-import { PipelineError } from "../core/errors.js";
+import { PipelineError, withTimeout } from "../core/errors.js";
 import { validateTransition } from "./state-machine.js";
 import { formatReviewFeedback, formatTestFeedback } from "./feedback-loop.js";
 import { getIssue, getIssueLabels, addLabel, removeLabel, addComment, parseIssueUrl, getPRDiff } from "../github/client.js";
 import { parseIssueBody } from "../github/issue-parser.js";
 import { setupBranch, commitAndPush } from "../github/branch.js";
-import { createPullRequest, updatePullRequest, labelPR, commentOnPR } from "../github/pr.js";
+import { createPullRequest, updatePullRequest, labelPR, commentOnPR, mergePR } from "../github/pr.js";
 import { runCodingAgent } from "../agents/coder.js";
+import { runPlanningAgent } from "../agents/planner.js";
 import { runReviewerAgent } from "../agents/reviewer.js";
+import { runSecurityScanner } from "../agents/security-scanner.js";
 import { runTests } from "../testing/test-runner.js";
+import { notify } from "../notifications/sender.js";
+import { isAutoMergeEligible } from "./auto-merge.js";
+import { appendRecord, buildRecordFromState } from "../tracking/cost-tracker.js";
 import type {
   XForceConfig,
   PipelineState,
@@ -19,6 +24,10 @@ import type {
   TaskSpec,
   ReviewResult,
   ResolvedRepoConfig,
+  NotificationsConfig,
+  ImplementationPlan,
+  SecurityReport,
+  SecurityScanResult,
 } from "../core/types.js";
 import type { SimpleGit } from "simple-git";
 
@@ -72,6 +81,7 @@ export async function runPipeline(params: RunPipelineParams): Promise<PipelineSt
   };
 
   let workDir: string | null = null;
+  const timeoutMs = repoConfig.timeoutMinutes * 60 * 1000;
 
   try {
     // Mark issue as in-progress
@@ -93,6 +103,9 @@ export async function runPipeline(params: RunPipelineParams): Promise<PipelineSt
     });
     state.taskSpec = taskSpec;
 
+    // Notify: pipeline started
+    await notify({ config: config.notifications, state, event: "started", owner, repo, issueNumber });
+
     // 2. Clone and create branch
     transition(state, "creating_branch", "Setting up repository and branch");
     const { workDir: wd, branchName, git } = await setupBranch({
@@ -106,8 +119,29 @@ export async function runPipeline(params: RunPipelineParams): Promise<PipelineSt
     workDir = wd;
     state.branchName = branchName;
 
-    // 3. Run the code-review-test loop
-    await codeReviewLoop(state, taskSpec, repoConfig, git, workDir, owner, repo);
+    // 3. Planning step (optional)
+    let plan: ImplementationPlan | undefined;
+    if (repoConfig.enablePlanning) {
+      transition(state, "planning", "Analyzing codebase and creating implementation plan");
+      const planningResult = await runPlanningAgent({
+        taskSpec,
+        repoConfig,
+        workingDir: workDir,
+      });
+      plan = planningResult.plan;
+      state.plan = plan;
+      state.totalCostUsd += planningResult.costUsd;
+
+      await addComment(owner, repo, issueNumber, formatPlanComment(plan));
+      log.info({ complexity: plan.estimatedComplexity, steps: plan.implementationSteps.length }, "Plan created");
+    }
+
+    // 4. Run the code-review-test loop (with pipeline timeout)
+    await withTimeout(
+      codeReviewLoop(state, taskSpec, repoConfig, git, workDir, owner, repo, issueNumber, config.notifications, plan),
+      timeoutMs,
+      "Pipeline",
+    );
 
     // Clean up labels
     await removeLabel(owner, repo, issueNumber, repoConfig.labels.inProgress);
@@ -121,8 +155,19 @@ export async function runPipeline(params: RunPipelineParams): Promise<PipelineSt
       `X-Force pipeline completed.\n\n- **PR**: ${state.prUrl}\n- **Cost**: $${state.totalCostUsd.toFixed(4)}\n- **Review cycles**: ${state.reviewCycle}`,
     );
 
+    // Notify: pipeline completed
+    await notify({ config: config.notifications, state, event: "completed", owner, repo, issueNumber });
+
     state.completedAt = new Date();
-    transition(state, "awaiting_human", "PR ready for human review");
+    await appendRecord(buildRecordFromState(state, repoConfig)).catch((err) => {
+      log.warn({ error: (err as Error).message }, "Failed to persist cost tracking record");
+    });
+
+    if (state.status === "merging") {
+      transition(state, "completed", "PR auto-merged");
+    } else if (state.status !== "awaiting_human") {
+      transition(state, "awaiting_human", "PR ready for human review");
+    }
     return state;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -130,6 +175,10 @@ export async function runPipeline(params: RunPipelineParams): Promise<PipelineSt
     state.error = message;
     state.completedAt = new Date();
     log.error({ error: message }, "Pipeline failed");
+
+    // Notify: pipeline failed
+    await notify({ config: config.notifications, state, event: "failed", owner, repo, issueNumber }).catch(() => {});
+    await appendRecord(buildRecordFromState(state, repoConfig)).catch(() => {});
 
     // Update labels on failure
     try {
@@ -166,6 +215,9 @@ async function codeReviewLoop(
   workDir: string,
   owner: string,
   repo: string,
+  issueNumber: number,
+  notificationsConfig: NotificationsConfig | undefined,
+  plan?: ImplementationPlan,
 ): Promise<void> {
   let previousReview: ReviewResult | undefined;
   let sessionId: string | undefined;
@@ -181,6 +233,7 @@ async function codeReviewLoop(
       workingDir: workDir,
       previousReview,
       sessionId,
+      plan: cycle === 0 ? plan : undefined,
     });
     state.totalCostUsd += codingResult.costUsd;
     sessionId = codingResult.sessionId;
@@ -189,7 +242,7 @@ async function codeReviewLoop(
     const sha = await commitAndPush({
       git,
       branchName: state.branchName,
-      message: `feat: ${taskSpec.title} (x-force cycle ${cycle + 1})`,
+      message: `feat: ${taskSpec.title} (xforce cycle ${cycle + 1})`,
     });
 
     if (!sha && cycle === 0) {
@@ -229,7 +282,7 @@ async function codeReviewLoop(
         await commitAndPush({
           git,
           branchName: state.branchName,
-          message: `fix: address test failures (x-force retry ${testRetry + 1})`,
+          message: `fix: address test failures (xforce retry ${testRetry + 1})`,
         });
 
         // Transition back to running_tests for next iteration
@@ -269,12 +322,17 @@ async function codeReviewLoop(
     transition(state, "reviewing", `Reviewing (cycle ${cycle + 1})`);
     const diff = await getPRDiff(owner, repo, state.prNumber);
 
-    const review = await runReviewerAgent({
-      taskSpec,
-      diff,
-      repoConfig,
-      reviewCycle: cycle,
-    });
+    // Run reviewer and security scanner in parallel
+    const [review, securityResult] = await Promise.all([
+      runReviewerAgent({ taskSpec, diff, repoConfig, reviewCycle: cycle }),
+      repoConfig.enableSecurityScan
+        ? runSecurityScanner({ taskSpec, diff, repoConfig })
+        : Promise.resolve(undefined),
+    ]);
+
+    if (securityResult) {
+      state.totalCostUsd += securityResult.costUsd;
+    }
 
     // Post review comment on PR
     await commentOnPR(
@@ -284,9 +342,57 @@ async function codeReviewLoop(
       formatReviewComment(review, cycle),
     );
 
+    // Post security report as separate comment if findings exist
+    if (securityResult && securityResult.report.findings.length > 0) {
+      await commentOnPR(
+        owner,
+        repo,
+        state.prNumber,
+        formatSecurityComment(securityResult.report),
+      );
+    }
+
     if (review.approved) {
       log.info("Review approved");
       await labelPR(owner, repo, state.prNumber, repoConfig.labels.done);
+
+      // Check auto-merge eligibility
+      const autoMergeCheck = isAutoMergeEligible({
+        taskSpec,
+        repoConfig,
+        securityReport: securityResult?.report,
+      });
+
+      if (autoMergeCheck.eligible) {
+        transition(state, "merging", "Auto-merging approved PR");
+        const mergeResult = await mergePR({
+          owner,
+          repo,
+          prNumber: state.prNumber,
+          strategy: repoConfig.autoMergeRules.mergeStrategy,
+          commitTitle: `${taskSpec.title} (#${state.prNumber})`,
+        });
+
+        if (mergeResult.merged) {
+          log.info({ sha: mergeResult.sha }, "PR auto-merged");
+          await addComment(
+            owner,
+            repo,
+            issueNumber,
+            `X-Force auto-merged PR #${state.prNumber} (${repoConfig.autoMergeRules.mergeStrategy}).`,
+          );
+        } else {
+          log.warn({ error: mergeResult.error }, "Auto-merge failed, falling back to human review");
+          await commentOnPR(
+            owner,
+            repo,
+            state.prNumber,
+            `Auto-merge failed: ${mergeResult.error}\n\nThis PR requires manual merge.`,
+          );
+          transition(state, "awaiting_human", "Auto-merge failed, awaiting human review");
+        }
+      }
+
       return;
     }
 
@@ -300,6 +406,62 @@ async function codeReviewLoop(
   throw new PipelineError(
     `Review not approved after ${repoConfig.maxReviewCycles} cycles`,
   );
+}
+
+function formatSecurityComment(report: SecurityReport): string {
+  const findingsTable = report.findings
+    .map(
+      (f) =>
+        `| ${f.severity} | ${f.category} | \`${f.file}${f.line ? ":" + f.line : ""}\` | ${f.description} |`,
+    )
+    .join("\n");
+
+  return `## X-Force Security Scan - Risk Level: ${report.riskLevel.toUpperCase()}
+
+### Summary
+${report.summary}
+
+### Findings
+| Severity | Category | File | Description |
+|----------|----------|------|-------------|
+${findingsTable}
+
+${report.recommendations.length > 0 ? `### Recommendations\n${report.recommendations.map((r) => `- ${r}`).join("\n")}` : ""}
+
+---
+*Security scan by X-Force AI Pipeline*`;
+}
+
+function formatPlanComment(plan: ImplementationPlan): string {
+  const steps = plan.implementationSteps
+    .sort((a, b) => a.order - b.order)
+    .map(
+      (s) =>
+        `${s.order}. **${s.description}**\n   Files: ${s.files.map((f) => `\`${f}\``).join(", ")}`,
+    )
+    .join("\n");
+
+  return `## X-Force Implementation Plan
+
+### Approach
+${plan.approach}
+
+### Estimated Complexity: ${plan.estimatedComplexity}
+
+### Files to Modify
+${plan.filesToModify.map((f) => `- \`${f}\``).join("\n") || "None"}
+
+### Files to Create
+${plan.filesToCreate.map((f) => `- \`${f}\``).join("\n") || "None"}
+
+### Implementation Steps
+${steps}
+
+### Risks
+${plan.risks.map((r) => `- ${r}`).join("\n") || "None identified"}
+
+---
+*Plan generated by X-Force AI Pipeline*`;
 }
 
 function formatReviewComment(review: ReviewResult, cycle: number): string {

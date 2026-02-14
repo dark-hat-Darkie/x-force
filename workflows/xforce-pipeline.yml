@@ -26,27 +26,13 @@ jobs:
       - name: Checkout target repo
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-
-      - name: Install X-Force
-        run: npm install -g x-force@latest
-
-      - name: Install Claude Code CLI
-        run: npm install -g @anthropic-ai/claude-code
-
       - name: Run X-Force Pipeline
-        env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          XFORCE_PIPELINE_ID: ${{ github.run_id }}-${{ github.run_attempt }}
-        run: |
-          xforce run \
-            --repo "${{ github.repository }}" \
-            --issue-number "${{ inputs.issue_number }}" \
-            --config "${{ inputs.config_path }}"
+        uses: ./actions/run-pipeline
+        with:
+          issue_number: ${{ inputs.issue_number }}
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          config_path: ${{ inputs.config_path }}
 
       - name: Upload pipeline log
         if: always()

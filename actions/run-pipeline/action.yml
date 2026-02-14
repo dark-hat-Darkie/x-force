@@ -23,9 +23,13 @@ runs:
       with:
         node-version: "20"
 
-    - name: Install X-Force
+    - name: Install X-Force from source
       shell: bash
-      run: npm install -g x-force@latest
+      run: |
+        cd "${{ github.action_path }}/../.."
+        npm ci
+        npm run build
+        npm link
 
     - name: Install Claude Code CLI
       shell: bash

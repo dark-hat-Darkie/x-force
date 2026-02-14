@@ -5,22 +5,29 @@ describe("validateTransition", () => {
   it("allows valid transitions", () => {
     expect(() => validateTransition("parsing_issue", "creating_branch")).not.toThrow();
     expect(() => validateTransition("creating_branch", "coding")).not.toThrow();
+    expect(() => validateTransition("creating_branch", "planning")).not.toThrow();
+    expect(() => validateTransition("planning", "coding")).not.toThrow();
     expect(() => validateTransition("coding", "running_tests")).not.toThrow();
     expect(() => validateTransition("running_tests", "reviewing")).not.toThrow();
     expect(() => validateTransition("running_tests", "coding")).not.toThrow();
     expect(() => validateTransition("reviewing", "awaiting_human")).not.toThrow();
     expect(() => validateTransition("reviewing", "addressing_review")).not.toThrow();
+    expect(() => validateTransition("reviewing", "merging")).not.toThrow();
     expect(() => validateTransition("addressing_review", "coding")).not.toThrow();
+    expect(() => validateTransition("merging", "completed")).not.toThrow();
+    expect(() => validateTransition("merging", "awaiting_human")).not.toThrow();
     expect(() => validateTransition("awaiting_human", "completed")).not.toThrow();
   });
 
   it("allows transitions to failed from any non-terminal state", () => {
     expect(() => validateTransition("parsing_issue", "failed")).not.toThrow();
     expect(() => validateTransition("creating_branch", "failed")).not.toThrow();
+    expect(() => validateTransition("planning", "failed")).not.toThrow();
     expect(() => validateTransition("coding", "failed")).not.toThrow();
     expect(() => validateTransition("running_tests", "failed")).not.toThrow();
     expect(() => validateTransition("reviewing", "failed")).not.toThrow();
     expect(() => validateTransition("addressing_review", "failed")).not.toThrow();
+    expect(() => validateTransition("merging", "failed")).not.toThrow();
     expect(() => validateTransition("awaiting_human", "failed")).not.toThrow();
   });
 

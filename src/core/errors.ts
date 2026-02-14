@@ -47,6 +47,26 @@ export class PipelineError extends XForceError {
   }
 }
 
+export class TimeoutError extends XForceError {
+  constructor(message: string) {
+    super(message, "TIMEOUT_ERROR");
+    this.name = "TimeoutError";
+  }
+}
+
+/** Run a promise with a timeout. Rejects with TimeoutError if the timeout is exceeded. */
+export function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label = "Operation"): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new TimeoutError(`${label} timed out after ${Math.round(timeoutMs / 1000)}s`));
+    }, timeoutMs);
+
+    promise
+      .then((result) => { clearTimeout(timer); resolve(result); })
+      .catch((error) => { clearTimeout(timer); reject(error); });
+  });
+}
+
 export class RetryableError extends Error {
   constructor(
     message: string,
