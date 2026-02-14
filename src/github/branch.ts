@@ -48,6 +48,11 @@ export async function setupBranch(params: {
   await git.clone(cloneUrl, workDir, ["--depth", "1", "--branch", defaultBranch]);
 
   const repoGit = simpleGit(workDir);
+
+  // Configure git identity for CI environments
+  await repoGit.addConfig("user.name", "X-Force Bot");
+  await repoGit.addConfig("user.email", "xforce-bot@users.noreply.github.com");
+
   await repoGit.checkoutLocalBranch(branchName);
 
   // Ensure .gitignore exists to prevent committing node_modules etc.
