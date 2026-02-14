@@ -1,0 +1,43 @@
+name: "X-Force Pipeline"
+description: "Run the X-Force autonomous development pipeline on a GitHub issue"
+inputs:
+  issue_number:
+    description: "GitHub issue number to process"
+    required: true
+  anthropic_api_key:
+    description: "Anthropic API key"
+    required: true
+  github_token:
+    description: "GitHub token with repo access"
+    required: true
+  config_path:
+    description: "Path to xforce.config.yaml"
+    required: false
+    default: "./xforce.config.yaml"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: "20"
+
+    - name: Install X-Force
+      shell: bash
+      run: npm install -g x-force@latest
+
+    - name: Install Claude Code CLI
+      shell: bash
+      run: npm install -g @anthropic-ai/claude-code
+
+    - name: Run pipeline
+      shell: bash
+      env:
+        ANTHROPIC_API_KEY: ${{ inputs.anthropic_api_key }}
+        GITHUB_TOKEN: ${{ inputs.github_token }}
+      run: |
+        xforce run \
+          --repo "${{ github.repository }}" \
+          --issue-number "${{ inputs.issue_number }}" \
+          --config "${{ inputs.config_path }}"

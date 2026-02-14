@@ -1,0 +1,84 @@
+version: "1"
+
+# ─────────────────────────────────────────────────────────────
+# Global defaults — applied to all repos unless overridden
+# ─────────────────────────────────────────────────────────────
+defaults:
+  # Claude model for the coding agent (writes code)
+  model: "claude-sonnet-4-5-20250929"
+
+  # Claude model for the reviewer agent (reviews diffs)
+  reviewerModel: "claude-sonnet-4-5-20250929"
+
+  # Max conversation turns per coding session
+  maxTurns: 25
+
+  # Max review-fix-retest cycles before the pipeline gives up
+  maxReviewCycles: 3
+
+  # Max test-fail-fix retries within a single review cycle
+  maxTestRetries: 2
+
+  # Total pipeline timeout in minutes
+  timeoutMinutes: 30
+
+  # Max API spend (USD) per task — pipeline stops if exceeded
+  budgetPerTaskUsd: 5.00
+
+  # Branch naming: <prefix>/<issue-number>-<slug>
+  branchPrefix: "xforce"
+
+  # GitHub labels used to track pipeline state
+  labels:
+    ready: "xforce:ready" # Triggers the pipeline
+    inProgress: "xforce:in-progress" # Applied while running
+    done: "xforce:done" # Applied when PR is ready
+    failed: "xforce:failed" # Applied on failure
+
+  # Tools the coding agent is allowed to use
+  allowedTools:
+    - Read
+    - Write
+    - Edit
+    - Bash
+    - Glob
+    - Grep
+
+# ─────────────────────────────────────────────────────────────
+# Target repositories
+# ─────────────────────────────────────────────────────────────
+repos:
+  # Example: a Node.js ai-test-repo
+  - owner: "dark-hat-Darkie"
+    name: "ai-test-repo"
+    defaultBranch: "master"
+    testCommand: "npm test"
+    lintCommand: "npm run lint"
+    buildCommand: "npm run build"
+    autoMerge: false
+
+  # Example: a Python backend API with per-repo overrides
+  # - owner: "your-org"
+  #   name: "backend-api"
+  #   defaultBranch: "main"
+  #   testCommand: "pytest"
+  #   lintCommand: "ruff check ."
+  #   buildCommand: "python -m build"
+  #   maxTurns: 30
+  #   budgetPerTaskUsd: 8.00
+  #   autoMerge: false
+
+# ─────────────────────────────────────────────────────────────
+# Notifications (optional)
+# ─────────────────────────────────────────────────────────────
+# notifications:
+#   slack:
+#     webhookUrl: "${SLACK_WEBHOOK_URL}"
+#     channels:
+#       success: "#dev-pipeline"
+#       failure: "#dev-alerts"
+#   github:
+#     mentionOnFailure:
+#       - "@your-org/leads"
+#     mentionOnReview:
+#       - "@your-org/reviewers"

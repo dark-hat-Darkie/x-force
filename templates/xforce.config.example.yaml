@@ -1,0 +1,45 @@
+version: "1"
+
+defaults:
+  model: "claude-sonnet-4-5-20250929"
+  reviewerModel: "claude-sonnet-4-5-20250929"
+  maxTurns: 25
+  maxReviewCycles: 3
+  maxTestRetries: 2
+  timeoutMinutes: 30
+  budgetPerTaskUsd: 5.00
+  branchPrefix: "xforce"
+  labels:
+    ready: "xforce:ready"
+    inProgress: "xforce:in-progress"
+    done: "xforce:done"
+    failed: "xforce:failed"
+  allowedTools:
+    - Read
+    - Write
+    - Edit
+    - Bash
+    - Glob
+    - Grep
+
+repos:
+  - owner: "your-org"
+    name: "your-repo"
+    defaultBranch: "main"
+    testCommand: "npm test"
+    lintCommand: "npm run lint"
+    buildCommand: "npm run build"
+    # Per-repo overrides (optional):
+    # maxTurns: 30
+    # budgetPerTaskUsd: 8.00
+    # autoMerge: false
+
+# notifications:
+#   slack:
+#     webhookUrl: "${SLACK_WEBHOOK_URL}"
+#     channels:
+#       success: "#dev-pipeline"
+#       failure: "#dev-alerts"
+#   github:
+#     mentionOnFailure:
+#       - "@your-org/leads"

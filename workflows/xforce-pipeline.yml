@@ -1,0 +1,57 @@
+name: X-Force Pipeline (Reusable)
+
+on:
+  workflow_call:
+    inputs:
+      issue_number:
+        required: true
+        type: number
+      config_path:
+        required: false
+        type: string
+        default: "xforce.config.yaml"
+    secrets:
+      ANTHROPIC_API_KEY:
+        required: true
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    steps:
+      - name: Checkout target repo
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install X-Force
+        run: npm install -g x-force@latest
+
+      - name: Install Claude Code CLI
+        run: npm install -g @anthropic-ai/claude-code
+
+      - name: Run X-Force Pipeline
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          XFORCE_PIPELINE_ID: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          xforce run \
+            --repo "${{ github.repository }}" \
+            --issue-number "${{ inputs.issue_number }}" \
+            --config "${{ inputs.config_path }}"
+
+      - name: Upload pipeline log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xforce-pipeline-log
+          path: /tmp/xforce-*.log
+          retention-days: 30
